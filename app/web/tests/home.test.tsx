@@ -15,6 +15,12 @@ import { ACCOUNT_CREATED } from "@/lib/messages";
 // network, database or running app: the session and household stores are fakes,
 // and the clock is a fixed instant.
 
+// The real Server Action reads cookies and the database; the loading and error
+// states only need a stand-in to hand to the Log out button.
+vi.mock("@/app/(app)/actions", () => ({
+  logoutAction: vi.fn(async () => null),
+}));
+
 afterEach(() => {
   cleanup();
 });
@@ -69,6 +75,19 @@ describe("home page", () => {
     expect(screen.queryByText("No meals planned yet")).toBeNull();
     expect(screen.getByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
     expect(screen.getByText(PRODUCT_NAME)).toBeTruthy();
+  });
+
+  it("F1.AC7 home loading state keeps the Log out control in the header", () => {
+    render(<HomeLoading />);
+
+    expect(screen.getByRole("button", { name: "Log out" })).toBeTruthy();
+  });
+
+  it("F1.AC7 home error state keeps the Log out control in the header", () => {
+    render(<HomeError error={new Error("boom")} reset={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "Log out" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });
 
   it("F1.AC10 home error shows the message and Retry, no raw error", () => {

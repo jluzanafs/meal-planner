@@ -16,7 +16,8 @@ type PublicShellProps = {
 type HouseholdShellProps = {
   variant: "household";
   title: string;
-  householdName: string;
+  // Left out when the household is not known (the loading and error states).
+  householdName?: string;
   // The Log out control (a form button) is passed in by the page, so the shell
   // stays a plain layout with no session logic.
   logoutSlot: ReactNode;
@@ -42,12 +43,14 @@ export function AppShell(props: AppShellProps) {
           </Link>
           {props.variant === "household" ? (
             <div className="flex flex-wrap items-center gap-3">
-              <p className="text-sm text-muted-foreground">
-                <span className="sr-only">Household: </span>
-                <span className="font-medium text-foreground">
-                  {props.householdName}
-                </span>
-              </p>
+              {props.householdName !== undefined ? (
+                <p className="text-sm text-muted-foreground">
+                  <span className="sr-only">Household: </span>
+                  <span className="font-medium text-foreground">
+                    {props.householdName}
+                  </span>
+                </p>
+              ) : null}
               {props.logoutSlot}
             </div>
           ) : null}

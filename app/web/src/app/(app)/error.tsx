@@ -1,6 +1,8 @@
 "use client";
 
 import { CircleAlert } from "lucide-react";
+import { logoutAction } from "@/app/(app)/actions";
+import { LogoutButton } from "@/components/auth/LogoutButton";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -16,7 +18,11 @@ type HomeErrorProps = {
 // only content; no raw error, status code or stack trace reaches the page.
 export default function HomeError({ reset }: HomeErrorProps) {
   return (
-    <AppShell variant="public" title="Home">
+    <AppShell
+      variant="household"
+      title="Home"
+      logoutSlot={<LogoutButton action={logoutAction} />}
+    >
       <Card>
         <CardContent className="flex flex-col gap-4 pt-6">
           <p role="alert" className="flex items-center gap-2 text-sm font-medium text-destructive">
