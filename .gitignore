@@ -26,3 +26,6 @@ Thumbs.db
 
 # Dependencies and build output. Add your stack's folders (for example .next/, dist/, bin/, obj/, local databases).
 node_modules/
+
+# Household data (SQLite file, never committed)
+app/web/data/
