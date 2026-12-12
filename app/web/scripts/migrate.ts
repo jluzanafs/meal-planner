@@ -1,15 +1,14 @@
 // Applies the database migrations. Run with: npm run db:migrate --prefix app/web
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { getAppWebRoot } from "../src/lib/db/app-root";
 import { applyMigrations, loadMigrations } from "../src/lib/db/migrations";
 import { openDatabase, resolveDatabasePath } from "../src/lib/db/connection";
 import { logger } from "../src/lib/logger";
 
-const appWebRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const migrationsDir = path.join(appWebRoot, "db", "migrations");
-
 function main(): void {
+  const appWebRoot = getAppWebRoot();
+  const migrationsDir = path.join(appWebRoot, "db", "migrations");
   const databasePath = resolveDatabasePath(process.env, appWebRoot);
   const db = openDatabase(databasePath);
   try {
