@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { Component, type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { LogoutButton, type LogoutAction } from "@/components/auth/LogoutButton";
 import { endSession } from "@/app/(app)/household-load";
@@ -110,6 +111,48 @@ describe("LogoutButton failure path", () => {
     await waitFor(() =>
       expect(screen.queryByText("Something went wrong. Try again.")).toBeNull(),
     );
+  });
+});
+
+describe("LogoutButton rejected action", () => {
+  it("F1.AC14 a rejected logout action shows Something went wrong. Try again. and keeps the button usable", async () => {
+    const action: LogoutAction = () => Promise.reject(new Error("network down"));
+    render(<LogoutButton action={action} />);
+
+    fireEvent.click(logoutButton());
+
+    const message = await screen.findByText("Something went wrong. Try again.");
+    expect(message.closest("[aria-live]")?.getAttribute("aria-live")).toBe("polite");
+    await waitFor(() => expect(logoutButton().disabled).toBe(false));
+  });
+
+  it("F1.AC7 a redirect signal from the action is not turned into an error message", async () => {
+    const redirectSignal = Object.assign(new Error("NEXT_REDIRECT"), {
+      digest: "NEXT_REDIRECT;replace;/login?status=logged-out;307;",
+    });
+    const action: LogoutAction = () => Promise.reject(redirectSignal);
+    // React rethrows the signal to the framework; an error boundary stands in here.
+    class Boundary extends Component<{ children: ReactNode }, { error: unknown }> {
+      state = { error: null as unknown };
+      static getDerivedStateFromError(error: unknown) {
+        return { error };
+      }
+      render() {
+        return this.state.error ? <p>redirected</p> : this.props.children;
+      }
+    }
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    render(
+      <Boundary>
+        <LogoutButton action={action} />
+      </Boundary>,
+    );
+
+    fireEvent.click(logoutButton());
+
+    await screen.findByText("redirected");
+    expect(screen.queryByText("Something went wrong. Try again.")).toBeNull();
+    spy.mockRestore();
   });
 });
 

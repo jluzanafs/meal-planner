@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 import type Database from "better-sqlite3";
 import { createSqliteAuthStore } from "@/lib/auth/sqlite-store";
 import { SESSION_COOKIE_NAME } from "@/lib/auth/session-cookie";
+import { APP_WEB_ROOT } from "@/lib/db/app-root";
 import { openDatabase, resolveDatabasePath } from "@/lib/db/connection";
 import { createSqliteHouseholdStore } from "@/lib/household/sqlite-household-store";
 import type { HouseholdRow } from "@/lib/household/household-store";
@@ -20,7 +21,7 @@ let database: Database.Database | undefined;
 
 export function getDatabase(): Database.Database {
   if (database === undefined) {
-    database = openDatabase(resolveDatabasePath(process.env, process.cwd()));
+    database = openDatabase(resolveDatabasePath(process.env, APP_WEB_ROOT));
   }
   return database;
 }

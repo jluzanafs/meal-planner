@@ -15,6 +15,7 @@ import { createSqliteAuthStore } from "@/lib/auth/sqlite-store";
 import { verifyPassword } from "@/lib/auth/password";
 import { createSessionToken } from "@/lib/auth/token";
 import { sessionCookieOptions, SESSION_COOKIE_NAME } from "@/lib/auth/session-cookie";
+import { APP_WEB_ROOT } from "@/lib/db/app-root";
 import { openDatabase, resolveDatabasePath } from "@/lib/db/connection";
 import { logger } from "@/lib/logger";
 import { submitLoginForm } from "@/app/login/flow";
@@ -26,7 +27,7 @@ let database: Database.Database | undefined;
 
 function getDatabase(): Database.Database {
   if (database === undefined) {
-    database = openDatabase(resolveDatabasePath(process.env, process.cwd()));
+    database = openDatabase(resolveDatabasePath(process.env, APP_WEB_ROOT));
   }
   return database;
 }
