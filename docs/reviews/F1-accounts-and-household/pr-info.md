@@ -12,6 +12,12 @@ Feature F1, Accounts and household. Plan: docs/plans/F1-accounts-and-household.m
 
 ## Commits
 
+- 2be6ec9 F1: Fix review findings (round 1)
+- 1a95a54 F1: Fix review findings (round 2)
+- 60891e9 F1: Fix review findings (round 1)
+- 620872b F1.T13: Logout failure path keeps the session and cookie
+- 97d2e33 Update spec and plan: logout failure path (F1.AC14, F1.T13)
+- 3671174 F1: Record review
 - 7cca6cd F1.T12: Home page and the protected layout
 - 7137d81 F1.T11: Log-in page /login
 - c4a2935 F1.T10: Register page /register
