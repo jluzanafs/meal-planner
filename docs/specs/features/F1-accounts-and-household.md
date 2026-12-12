@@ -72,7 +72,7 @@ Navigation: the header holds the household name and the Log out button. No other
 - **Session:** id, account id, token hash (not the raw token), created time, expiry time (created + 30 days), in UTC. The raw token exists only in the httpOnly secure cookie.
 - Every table that holds household data (in F2–F5) carries a household id. F1 has no such data beyond the household row itself.
 - Migrations live in `app/web/db/migrations/`. The first migration creates these three tables. A person reviews it before merge (CLAUDE.md, project-rules.md).
-- **Routes:** `POST /register` and `POST /login` take email, password and (register only) household name; return the session cookie and a redirect target on success; on failure return the form-level or field-level error with no field values except the email. `POST /logout` ends the session. Every protected route returns a redirect to `/login` when the session is missing or expired.
+- **Routes:** `POST /register` and `POST /login` take email, password and (register only) household name; return the session cookie and a redirect target on success; on failure return the form-level or field-level error with no field values except the email. `POST /logout` ends the session and clears the cookie, and redirects to `/login?status=logged-out`. If the session cannot be ended on the server, it returns the form-level error "Something went wrong. Try again." and keeps the session and the cookie. Every protected route returns a redirect to `/login` when the session is missing or expired.
 - Error shape for the forms: `{ field?: "email" | "password" | "householdName", message: string }` — a field error when the problem is one field, no `field` when it is form-level.
 
 ## States & errors
@@ -98,7 +98,7 @@ For each screen:
 
 **Log out**
 - Pending: the Log out button shows the pending state until the server confirms; no double submit.
-- Error: if the request fails, the session is still ended on the client and the person goes to `/login`; the server session expires on its own at 30 days at the latest. (Behaviour to confirm, see Open questions.)
+- Error: if the server cannot end the session, the session and the cookie are kept, the person stays on the page they are on, and the form-level message "Something went wrong. Try again." appears in the `aria-live` region above the header's Log out button. The person can press Log out again. Nothing is retried automatically.
 - Success: redirect to `/login` with "You are logged out."
 
 **Validation messages** are listed on each screen above. They appear next to the field, and the first invalid field gets focus.
@@ -122,6 +122,7 @@ For each screen:
 - Logged-out visit to a page of a different household's id (for example a copied link): the person sees the login page, not the other household's data (R4).
 - A redirect target that is not a relative path inside the app (for example a full web address) is ignored, and the person goes to `/`.
 - Log out in a second tab: the first tab keeps showing its last page until its next request, then redirects to `/login`.
+- Log out while the server cannot end the session: the person stays signed in and sees "Something went wrong. Try again." (AC14). Nothing is cleared, so the session still works.
 
 ## Acceptance criteria
 - **F1.AC1** Given a visitor on `/register` with a valid email, a password of 8 or more characters and a household name of 1 to 60 characters, when they submit, then one household and one account are created, they are logged in, and they land on `/` with "Account created."
@@ -137,6 +138,7 @@ For each screen:
 - **F1.AC11** Given a server or network failure on register or log in, then "Something went wrong. Try again." appears and the typed email (and household name on register) is kept.
 - **F1.AC12** Given a signed-in person, when any page after login loads, then it shows and changes only that household's data (code review; not a unit test).
 - **F1.AC13** Given a password is stored, then it is a salted slow hash, and neither the logs nor the test output contain the password or the session token (F1.R5, F1.R8).
+- **F1.AC14** Given a signed-in person, when they click Log out and the server cannot end the session, then the person stays on the page, "Something went wrong. Try again." appears, the session still resolves on the server, the cookie is kept, and a second press of Log out can succeed.
 
 ## Dependencies
 - None. F1 is build-order step 1. F2 and F3 depend on F1; F4 replaces the home page's empty state.
@@ -148,8 +150,8 @@ Unit tests only (project-rules.md Testing). Each test name carries its AC ID.
 - **Rules (plain functions, no database):** email normalisation and validation (AC2, Edge cases); household name trim and length 1–60 (AC2); password length 8 minimum (AC2); redirect-target check accepts only relative in-app paths (AC8, Edge cases); session expiry = created + 30 days, using a fake clock (AC5).
 - **Register and log in use cases, with fake database, fake clock and fake logger:** household and account created together in one transaction (AC1); duplicate email returns the field error and writes nothing (AC3); wrong credentials return the form error and create no session (AC6); session stored with a hash of the token, not the token (AC5, AC13); logger receives no password or token (AC13).
 - **Password hashing:** a hash is produced and verified; the stored value is not the password (AC13). Uses the real hasher with a short cost setting in tests only if the hasher takes its cost as a parameter; otherwise tested through a fake hasher.
-- **Logout use case with fake session store:** session removed, cookie cleared (AC7).
-- **Component tests (headless browser allowed):** register form field errors, focus move, and double-submit guard (AC2, AC4); login form-level error and kept email (AC6); home loading skeleton and error with Retry (AC9, AC10); server error copy (AC11); "You are logged out." message on `/login` (AC7).
+- **Logout use case with fake session store:** session removed, cookie cleared (AC7); when the store fails, the session and cookie are kept and the form error is returned (AC14).
+- **Component tests (headless browser allowed):** register form field errors, focus move, and double-submit guard (AC2, AC4); login form-level error and kept email (AC6); home loading skeleton and error with Retry (AC9, AC10); server error copy (AC11); "You are logged out." message on `/login` (AC7); logout failure message and pending state on the header button (AC14, AC7).
 - **Code review (not a test):** AC12 ownership on every page after login; the migration itself (CLAUDE.md requires a person to review it); the cookie flags in the deployed config (AC5); responsive layout at 375px and 1280px; contrast and focus ring (ui-standards.md section 7).
 
 ## Open questions
@@ -173,3 +175,4 @@ None. All six were confirmed on 2026-12-13 (see Decisions log).
 - 2026-12-13: Home empty state link → "Add a recipe" shown once F2 exists; not before (Recommended).
 - 2026-12-13: Navigation → F1 header only (household name and Log out), no nav links (Recommended).
 - 2026-12-13: The six open questions were answered with the recommended option. The answers match the text already in this spec, so the spec stays Approved and the plan does not need to change.
+- 2026-12-13: Logout when the server cannot end the session → Keep the person logged in and show "Something went wrong. Try again." (Recommended; the user picked this option). This replaces the earlier answer "End the session on the client and go to `/login`", which could not clear the httpOnly cookie. Added Route, State and AC14 text and the matching tests. Set back to Draft for the revision, and approved by the user on 2026-12-13 after the revision (Approval → User approved the revised spec); `docs/plans/F1-accounts-and-household.md` (T12's failure path, and its Open questions entry) is out of date and needs `/plan-feature F1` before any further build.
