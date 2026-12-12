@@ -1,0 +1,19 @@
+{
+  "_comment": "Project-specific settings read by the skills (/feature-loop, /implement-feature, /fix-review, /open-pr, /review-pr, /progress), the task-state.mjs helper, the agents and the CI workflow. Fill these in when you start a project. Run every command from the repository root. Any key under commands other than install, ciInstall and test is a named check: a plan task runs it when its Done-when cell contains the command text exactly. CI also runs lint and build when they are set. limits: developer-agent runs per task, tasks per /feature-loop run, and bug-fixer rounds per review.",
+  "projectName": "Meal Planner with Pantry",
+  "baseBranch": "main",
+  "commands": {
+    "install": "npm install --prefix app/web",
+    "ciInstall": "npm ci --prefix app/web",
+    "test": "npm test --prefix app/web",
+    "build": "npm run build --prefix app/web",
+    "lint": "npm run lint --prefix app/web"
+  },
+  "testDirs": ["app/web/tests"],
+  "limits": {
+    "agentRunsPerTask": 3,
+    "tasksPerRun": 5,
+    "fixRounds": 2
+  },
+  "commitTrailer": "Co-Authored-By: Claude <noreply@anthropic.com>"
+}

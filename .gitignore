@@ -1,0 +1,28 @@
+# Personal Claude Code settings (for example an API key written by scripts/setup-openrouter.mjs). Never commit it.
+.claude/settings.local.json
+
+# Developer-agent run counts (per machine)
+.claude/state/
+
+# Review working files: the diff is rebuilt from git when needed, CI reviews live on the PR,
+# and review/ is where CI (or a local run of it) puts its inputs.
+docs/reviews/**/pr.diff
+docs/reviews/**/ci/
+review/
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Editors and operating systems
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+
+# Dependencies and build output. Add your stack's folders (for example .next/, dist/, bin/, obj/, local databases).
+node_modules/

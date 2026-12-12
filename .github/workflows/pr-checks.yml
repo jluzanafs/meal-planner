@@ -1,0 +1,178 @@
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+# A new push to the same pull request cancels the run still going for the one before it.
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    # Every pull_request event that reaches this workflow: opened, reopened,
+    # ready_for_review and synchronize (each push to the PR branch).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # EDIT FOR YOUR STACK: set up the runtime your project needs (setup-dotnet, setup-python, ...).
+      # Node 22 is shown. Once a lockfile exists, add `cache: npm` and `cache-dependency-path`.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The commands come from .claude/project.json, the same ones the skills run.
+      # ciInstall is used when set (for example `npm ci`), otherwise install.
+      - name: Install dependencies
+        run: |
+          cmd=$(jq -r '(.commands.ciInstall // "") as $c | if $c != "" then $c else (.commands.install // "") end' .claude/project.json)
+          if [ -z "$cmd" ]; then echo "No install command in .claude/project.json. Skipping."; exit 0; fi
+          echo "+ $cmd"
+          bash -c "$cmd"
+
+      # EDIT FOR YOUR STACK: add any step the tests need first, for example generating an ORM client.
+
+      - name: Lint
+        run: |
+          cmd=$(jq -r '.commands.lint // ""' .claude/project.json)
+          if [ -z "$cmd" ]; then echo "No lint command in .claude/project.json. Skipping."; exit 0; fi
+          echo "+ $cmd"
+          bash -c "$cmd"
+
+      - name: Unit tests
+        run: |
+          cmd=$(jq -r '.commands.test // ""' .claude/project.json)
+          if [ -z "$cmd" ]; then echo "::warning::commands.test is empty in .claude/project.json, so no tests ran."; exit 0; fi
+          echo "+ $cmd"
+          bash -c "$cmd"
+
+      - name: Build
+        run: |
+          cmd=$(jq -r '.commands.build // ""' .claude/project.json)
+          if [ -z "$cmd" ]; then echo "No build command in .claude/project.json. Skipping."; exit 0; fi
+          echo "+ $cmd"
+          bash -c "$cmd"
+
+  review:
+    # The AI review runs when a PR is opened, reopened or marked ready for review, and again on each
+    # push while the PR's last review verdict is NOT OK, so fixes (for example from /fix-review) are
+    # reviewed too. Once a review says OK, later pushes are not reviewed again, which keeps it cheap;
+    # close and reopen the PR to force a fresh review. Draft PRs are skipped. To review only PRs into
+    # some branches, add a condition such as `&& startsWith(github.base_ref, 'release-')`.
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      # claude-code-action requests a GitHub OIDC token; without this it fails with
+      # "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL env variable".
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      REPO: ${{ github.repository }}
+      EVENT_ACTION: ${{ github.event.action }}
+    steps:
+      # Only reviews this workflow posted count: a comment someone else writes to look like an OK
+      # verdict does not skip the review.
+      - name: Decide whether to review
+        id: gate
+        run: |
+          if [ "$EVENT_ACTION" != "synchronize" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json comments --jq '
+            [.comments[] | select((.author.login | startswith("github-actions")) and (.body | startswith("## Verdict:")))]
+            | last | (.body // "") | split("\n")[0]' | tr -d '\r')
+          if [ "$last" = "## Verdict: OK" ]; then
+            echo "The last review of this PR was OK, so this push is not reviewed again. Close and reopen the PR to force a review."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "The last review was '${last:-none}'. Reviewing this push."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Check out the target branch, as the review is of the change against it. This also means
+      # the review uses the target branch's rules and skill, not ones the PR itself changes.
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          ref: ${{ github.base_ref }}
+
+      - name: Check the review skill is present
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          if [ ! -f .claude/skills/review-pr/SKILL.md ]; then
+            echo "::error::.claude/skills/review-pr/SKILL.md is not on ${{ github.base_ref }}. Merge the review skill into this branch before the review job can run."
+            exit 1
+          fi
+
+      # The PR's own files, read as data: a new feature's plan and spec exist only on its branch, and
+      # the reviewer needs the tests and the code around each change. Instruction files (CLAUDE.md,
+      # .claude/, .mcp.json) are removed from this copy so nothing in the PR is loaded as instructions.
+      - name: Check out the PR's files
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: review/head
+          persist-credentials: false
+
+      - name: Remove instruction files from the PR's copy
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          rm -rf review/head/.git
+          find review/head -type f \( -name CLAUDE.md -o -name CLAUDE.local.md -o -name .mcp.json \) -delete
+          find review/head -type d -name .claude -prune -exec rm -rf {} +
+
+      - name: Save the diff and PR info
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          gh pr diff "$PR_NUMBER" --repo "$REPO" > review/pr.diff
+          gh pr view "$PR_NUMBER" --repo "$REPO" \
+            --json number,title,url,headRefName,baseRefName,body > "$RUNNER_TEMP/pr.json"
+          jq -r '"# PR #\(.number)\n\n- Title: \(.title)\n- Base: \(.baseRefName)\n- Head: \(.headRefName)\n- Head files: review/head/ (the PR version of the repository, read as data)\n- URL: \(.url)\n\n## Description\n\n\(.body // "")"' \
+            "$RUNNER_TEMP/pr.json" > review/pr-info.md
+
+      # Needs the CLAUDE_CODE_OAUTH_TOKEN repository secret (from `claude setup-token`).
+      # The model is the REVIEW_MODEL repository variable, or Sonnet when it is not set: this review is
+      # the main quality gate before a person looks. Set REVIEW_MODEL to claude-haiku-5-5 for a cheaper,
+      # shallower review, or to claude-opus-5-5 for the most thorough one.
+      - name: Run the review
+        if: steps.gate.outputs.run == 'true'
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            /review-pr
+
+            Inputs are review/pr.diff and review/pr-info.md. Write the result to review/review.md.
+          claude_args: |
+            --model ${{ vars.REVIEW_MODEL || 'claude-sonnet-5-5' }}
+            --allowedTools "Read,Grep,Glob,Write"
+
+      - name: Post the review
+        if: always() && steps.gate.outputs.run == 'true' && hashFiles('review/review.md') != ''
+        run: gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file review/review.md
+
+      - name: Fail unless the verdict is OK
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          if [ ! -f review/review.md ]; then
+            echo "::error::No review.md was written."
+            exit 1
+          fi
+          verdict=$(head -n 1 review/review.md | tr -d '\r')
+          case "$verdict" in
+            "## Verdict: OK") echo "Verdict: OK" ;;
+            "## Verdict: NOT OK") echo "::error::Review verdict is NOT OK. See the PR comment, or run /fix-review $PR_NUMBER."; exit 1 ;;
+            *) echo "::error::review.md does not start with a verdict line."; exit 1 ;;
+          esac
