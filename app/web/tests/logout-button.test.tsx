@@ -72,6 +72,47 @@ describe("LogoutButton", () => {
   });
 });
 
+describe("LogoutButton failure path", () => {
+  it("F1.AC14 logout failure shows Something went wrong. Try again. and keeps the person on the page", async () => {
+    let calls = 0;
+    const action: LogoutAction = async () => {
+      calls += 1;
+      return { message: "Something went wrong. Try again." };
+    };
+    render(<LogoutButton action={action} />);
+
+    fireEvent.click(logoutButton());
+
+    // The message is in the aria-live region above the button.
+    const message = await screen.findByText("Something went wrong. Try again.");
+    const region = message.closest("[aria-live]");
+    expect(region?.getAttribute("aria-live")).toBe("polite");
+    expect(calls).toBe(1);
+
+    // The person stays on the page: the Log out button is back and enabled.
+    await waitFor(() => expect(logoutButton().disabled).toBe(false));
+    expect(logoutButton().textContent).toBe("Log out");
+  });
+
+  it("F1.AC14 a second press after a failure calls the action again", async () => {
+    let calls = 0;
+    const action: LogoutAction = async () => {
+      calls += 1;
+      return calls === 1 ? { message: "Something went wrong. Try again." } : null;
+    };
+    render(<LogoutButton action={action} />);
+
+    fireEvent.click(logoutButton());
+    await screen.findByText("Something went wrong. Try again.");
+
+    fireEvent.click(logoutButton());
+    await waitFor(() => expect(calls).toBe(2));
+    await waitFor(() =>
+      expect(screen.queryByText("Something went wrong. Try again.")).toBeNull(),
+    );
+  });
+});
+
 describe("logout", () => {
   type Deleted = string[];
 

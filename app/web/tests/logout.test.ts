@@ -10,6 +10,7 @@ import { logoutSession } from "@/lib/auth/logout";
 import { lookupSession, type SessionLookupRow, type SessionStore } from "@/lib/auth/session";
 import { clearedSessionCookieOptions } from "@/lib/auth/session-cookie";
 import { createSessionToken, hashSessionToken } from "@/lib/auth/token";
+import { SERVER_ERROR } from "@/lib/messages";
 
 const FIXED_NOW = new Date("2026-12-13T09:30:00.000Z");
 const PASSWORD = "correct horse battery";
@@ -147,6 +148,61 @@ describe("logoutSession", () => {
       sameSite: "lax",
       path: "/",
       maxAge: 0,
+    });
+  });
+});
+
+// A store whose delete always fails, as when the database cannot be written.
+const failingDeleteStore = {
+  deleteSessionByTokenHash(): void {
+    throw new Error("database is locked");
+  },
+};
+
+describe("logoutSession failure path", () => {
+  it("F1.AC14 logout that fails keeps the session and the cookie", async () => {
+    const store = seededStore();
+    const token = await logInAndGetToken(store, createSessionToken(() => Buffer.alloc(32, 9)));
+    const logger = new FakeLogger();
+
+    const outcome = logoutSession(token, { store: failingDeleteStore, logger });
+
+    // The session row is still there and the token still resolves on the server.
+    expect(store.sessions).toHaveLength(1);
+    expect(lookupSession(token, { store, clock: () => FIXED_NOW })).toBe("household-1");
+    // The cookie is kept: the outcome does not ask for it to be cleared.
+    expect(outcome).toEqual({ ok: false, clearCookie: false, message: SERVER_ERROR });
+    // The failure is logged with no token.
+    expect(logger.calls).toEqual([
+      { fields: { event: "auth.logout.failed", errorName: "Error" }, message: "logout failed" },
+    ]);
+    expect(logger.output()).not.toContain(token);
+  });
+
+  it("F1.AC14 a second logout after a failure can succeed", async () => {
+    const store = seededStore();
+    const token = await logInAndGetToken(store, createSessionToken(() => Buffer.alloc(32, 10)));
+    const logger = new FakeLogger();
+
+    const first = logoutSession(token, { store: failingDeleteStore, logger });
+    const second = logoutSession(token, { store, logger });
+
+    expect(first.ok).toBe(false);
+    expect(second).toEqual({ ok: true, clearCookie: true });
+    expect(store.sessions).toHaveLength(0);
+    expect(lookupSession(token, { store, clock: () => FIXED_NOW })).toBeNull();
+  });
+
+  it("F1.AC7 logout with no token is a success that clears the cookie", () => {
+    const store = seededStore();
+
+    expect(logoutSession(undefined, { store, logger: new FakeLogger() })).toEqual({
+      ok: true,
+      clearCookie: true,
+    });
+    expect(logoutSession("", { store, logger: new FakeLogger() })).toEqual({
+      ok: true,
+      clearCookie: true,
     });
   });
 });
